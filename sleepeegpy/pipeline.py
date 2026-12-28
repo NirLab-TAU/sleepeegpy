@@ -430,6 +430,8 @@ class SpectralPipe(BaseHypnoPipe, SpectrumPlots):
             save: Whether to save the spectra in .h5 files. Defaults to False.
             overwrite: Whether to overwrite psd files. Defaults to False.
             **psd_kwargs: Additional arguments passed to :py:func:`mne:mne.time_frequency.psd_array_welch`.
+
+        Stages absent from the hypnogram are omitted from `psds`.
         """
         from more_itertools import collapse
         from scipy import ndimage
@@ -467,6 +469,11 @@ class SpectralPipe(BaseHypnoPipe, SpectrumPlots):
                     )
                 except TypeError:
                     stage_mask = self.hypno_up == stage_idx
+
+                if not np.any(stage_mask):
+                    # A previous computation may have used a different hypnogram.
+                    self.psds.pop(stage, None)
+                    continue
 
                 # Get regions with the sleep stage of interest.
                 regions = collapse(ndimage.find_objects(ndimage.label(stage_mask)[0]))
@@ -933,6 +940,9 @@ class GrandSpectralPipe(SpectrumPlots):
             save: Whether to save the spectra in .h5 files. Defaults to False.
             overwrite: Whether to overwrite the file. Defaults to False.
             **psd_kwargs: Additional arguments passed to :py:func:`mne:mne.time_frequency.psd_array_welch`
+
+        For each stage, average power and relative duration over recordings
+        containing that stage. Omit stages missing from every recording.
         """
 
         avg_func = np.median if average == "median" else np.mean
@@ -950,14 +960,17 @@ class GrandSpectralPipe(SpectrumPlots):
             )
 
         for stage in sleep_stages:
-            spectra = [pipe.psds[stage] for pipe in self.pipes]
+            spectra = [pipe.psds[stage] for pipe in self.pipes if stage in pipe.psds]
+            if not spectra:
+                self.psds.pop(stage, None)
+                continue
             avg_psds = avg_func([spectrum._data for spectrum in spectra], axis=0)
             avg_stage_dur = round(
                 avg_func([float(spectrum.info["description"]) for spectrum in spectra]),
                 2,
             )
             freqs = spectra[0]._freqs
-            info = spectra[0].info
+            info = spectra[0].info.copy()
             info["description"] = str(avg_stage_dur)
             self.psds[stage] = mne.time_frequency.SpectrumArray(avg_psds, info, freqs)
 
