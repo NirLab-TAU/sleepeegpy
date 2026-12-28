@@ -119,6 +119,14 @@ def _hypno_psd(
         axis=hypno_axes,
         reject_by_annotation="NaN" if rba else None,
     )
+    if not spectral_pipe.psds:
+        psd_axes.set_axis_off()
+        psd_axes.text(
+            0.5, 0.5, "No matching sleep stages",
+            transform=psd_axes.transAxes, ha="center",
+        )
+        return min_psd, max_psd
+
     r = max_psd - min_psd
     spectral_pipe.plot_psds(
         picks=hypno_psd_pick,
@@ -136,7 +144,7 @@ def _hypno_psd(
 def _plot_dashboard_topographies(
     spectral_pipe, reference, sleep_stages, topo_axes, topo_lims
 ):
-    if len(sleep_stages) == 1:
+    if "All" in sleep_stages:
         stages = ["All"] * 4
         topo_axes[0, 0].set_title(f"Alpha (8-12 Hz)")
         topo_axes[0, 1].set_title(f"Sigma (12-15 Hz)")
@@ -165,41 +173,28 @@ def _plot_dashboard_topographies(
             window="hamming",
         )
 
-    spectral_pipe.plot_topomap(
-        stage=stages[0],
-        band={"Alpha": (8, 12)},
-        dB=False,
-        axis=topo_axes[0, 0],
-        topomap_args=dict(cmap="plasma", vlim=topo_lims[0]),
-        cbar_args=None,
+    bands = (
+        {"Alpha": (8, 12)},
+        {"Sigma": (12, 15)},
+        {"Delta": (0.5, 4)},
+        {"Theta": (4, 8)},
     )
-
-    spectral_pipe.plot_topomap(
-        stage=stages[1],
-        band={"Sigma": (12, 15)},
-        dB=False,
-        axis=topo_axes[0, 1],
-        topomap_args=dict(cmap="plasma", vlim=topo_lims[1]),
-        cbar_args=None,
-    )
-
-    spectral_pipe.plot_topomap(
-        stage=stages[2],
-        band={"Delta": (0.5, 4)},
-        dB=False,
-        axis=topo_axes[1, 0],
-        topomap_args=dict(cmap="plasma", vlim=topo_lims[2]),
-        cbar_args=None,
-    )
-
-    spectral_pipe.plot_topomap(
-        stage=stages[3],
-        band={"Theta": (4, 8)},
-        dB=False,
-        axis=topo_axes[1, 1],
-        topomap_args=dict(cmap="plasma", vlim=topo_lims[3]),
-        cbar_args=None,
-    )
+    for i, (stage, band, axis) in enumerate(zip(stages, bands, topo_axes.flat)):
+        if stage not in spectral_pipe.psds:
+            axis.set_axis_off()
+            axis.text(
+                0.5, 0.5, f"No {stage} data",
+                transform=axis.transAxes, ha="center", va="center",
+            )
+            continue
+        spectral_pipe.plot_topomap(
+            stage=stage,
+            band=band,
+            dB=False,
+            axis=axis,
+            topomap_args=dict(cmap="plasma", vlim=topo_lims[i]),
+            cbar_args=None,
+        )
 
 
 def _check_pipe_folders(output_dir):
@@ -402,7 +397,9 @@ def _plot_after_dashboard(
         max_psd,
         rba=True,
     )
-    psd_after.get_legend().remove()
+    legend = psd_after.get_legend()
+    if legend is not None:
+        legend.remove()
     hypno_after_axes.yaxis.set_label_coords(-0.05, 0.5)
     psd_after.yaxis.set_label_coords(-0.05, 0.5)
 
